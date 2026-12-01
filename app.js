@@ -147,7 +147,8 @@
   // название заказа — имя клиента, как в amoCRM; компания (текст печати) — только если клиента нет
   const orderName = (o) => o.client || o.company || o.phone || 'Без имени';
   const phone9 = (o) => String(o.phone || '').replace(/\D/g, '').slice(-9); // последние 9 цифр: +998 и пробелы не мешают
-  const isInstagram = (source) => /^instagram/i.test(source || '');
+  // «Print» — второй Instagram-аккаунт магазина: ссылку на клиента тоже заполняем
+  const isInstagram = (source) => /^(instagram|print)/i.test(source || '');
   // «@nik» или «nik» → ссылка на профиль; готовую ссылку оставляем как есть
   const igUrl = (s) => (/^https?:\/\//i.test(s) ? s : 'https://instagram.com/' + String(s).replace(/^@/, '').trim());
 
