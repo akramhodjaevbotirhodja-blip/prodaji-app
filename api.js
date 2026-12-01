@@ -260,6 +260,13 @@
           kind: p.kind === 'out' ? 'out' : 'in', pay: p.pay === 'transfer' ? 'transfer' : 'cash', qty: Number(i.qty), moved_at: p.moved_at || iso(new Date()), comment: p.comment || null }));
         return { ok: true };
       },
+      // копия: кунлик нақд жами (демода — алоҳида хотирада)
+      copy_get: (p) => { const date = p.date || iso(new Date()); return { date, id: null, amount: (db.copy || {})[date] || 0 }; },
+      copy_save: (p) => {
+        if (!['owner', 'rop', 'manager'].includes(user.role)) throw new Error('Копия пулини менеджер, РОП ёки раҳбар киритади');
+        db.copy = db.copy || {}; db.copy[p.date] = Math.max(0, Math.round(Number(p.amount) || 0));
+        return { date: p.date, id: null, amount: db.copy[p.date] };
+      },
       stock_move_delete: (p) => { db.moves = db.moves.filter((m) => m.id !== Number(p.id)); return { ok: true }; },
       stock_count: (p) => {
         const month = p.month + '-01';

@@ -46,6 +46,8 @@
   // РОП (руководитель отдела продаж): все заказы и результаты менеджеров, но без финансов, сотрудников и удаления
   const isRop = () => S.user && S.user.role === 'rop';
   const seesAll = () => isOwner() || isRop();
+  // кунлик копия пули (нақд, сони керак эмас) — менеджер, РОП, раҳбар
+  const canCopy = () => S.user && ['owner', 'rop', 'manager'].includes(S.user.role);
   // роль «Молиячи»: только «Ещё» — своя Google-таблица и копирование туда Лист2 файла дня; РОП так же копирует Лист5
   const isFinance = () => S.user && S.user.role === 'finance';
   // роль «Доставка»: только «Ещё»; бот присылает ей «қарзи йўқ — доставка ёки ўзи олиб кетади»
@@ -127,7 +129,7 @@
     catch (e) { if (!quiet) { toast(e.message); haptic('error'); } throw e; }
   }
   // списки заказов держим минуту: фильтры и поиск переключаются без запроса к серверу
-  const READS = ['me', 'orders', 'order', 'finance', 'my_expenses', 'stock', 'stock_item'];
+  const READS = ['me', 'orders', 'order', 'finance', 'my_expenses', 'stock', 'stock_item', 'copy_get'];
   const cache = new Map();
   function cached(action, params) {
     const k = action + JSON.stringify(params), hit = cache.get(k);
@@ -293,6 +295,7 @@
           const n = list.filter((o) => o.stage === s).length, no = stageNo({ stage: s });
           return [s, `${no ? no + '. ' : ''}${esc(s)} · ${n}`];
         })) }, f.stage)}
+        ${canCopy() ? '<button class="btn ghost sm" data-act="copy" style="margin:0 0 8px">🖨 Копия пули (кунлик нақд)</button>' : ''}
         <input class="search" type="search" placeholder="Поиск: клиент, компания, телефон, №" value="${esc(f.q)}" data-input="q">
         <div class="hint" style="margin:0 6px 8px">${rows.length} заказов · ${money(sum)} сум${q ? ' · поиск за всё время' : ''}</div>
         <div class="list">${rows.map(orderRow).join('') || '<div class="center hint">Заказов нет</div>'}</div>
@@ -612,6 +615,17 @@
 
   // ---------- вложенные экраны ----------
   const VIEWS = {
+    // копия: кунига бир марта — кунлик нақд жами, нечта копия эмас
+    async copy(v) {
+      const r = await call('copy_get', { date: v.date || today() }, { quiet: true });
+      return `<h1>🖨 Копия пули</h1>
+        <div class="card"><div class="hint" style="margin-bottom:8px">Иш тугагач, кун бўйи копиядан тушган нақд пулнинг жамини киритинг. Нечта копия — шарт эмас.
+          Кунига битта ёзув: қайта киритсангиз сумма алмашади, 0 — ўчади. Кунлик жадвалда «налич»га тушади, заказлар рўйхатида кўринмайди.</div>
+          <label style="margin-top:0">Сана</label><input type="date" value="${r.date}" max="${today()}" data-input="copydate">
+          <label>${K_LABEL}</label><input type="number" inputmode="decimal" min="0" placeholder="50 = 50 000" value="${r.amount ? kIn(r.amount) : ''}" id="copyAmount">
+          <div class="hint" style="margin:6px 0">${r.amount ? `Ҳозир киритилган: <b>${money(r.amount)} сум</b>` : 'Бу кунга ҳали киритилмаган'}</div>
+          <button class="btn" data-act="copysave">Сақлаш</button></div>`;
+    },
     // выбор второго заказа того же клиента, который вольётся в этот
     async merge(v) {
       const list = await cached('orders', {});
@@ -1007,6 +1021,17 @@
 
   // ---------- действия ----------
   const ACTS = {
+    copy: () => push({ type: 'copy', date: today() }),
+    async copysave(el) {
+      const v = S.stack[S.stack.length - 1];
+      const amount = kOut(document.getElementById('copyAmount').value);
+      if (!(await bigOk([amount]))) return;
+      el.disabled = true;
+      try {
+        const r = await call('copy_save', { date: v.date, amount });
+        haptic('success'); toast(r.amount ? `Сақланди: ${money(r.amount)} сум` : 'Ўчирилди'); render();
+      } finally { el.disabled = false; }
+    },
     reload: () => { cache.clear(); render(); },
     tab: (el) => setTab(el.dataset.v),
     client: (el) => push({ type: 'client', key: el.dataset.key }),
@@ -1489,6 +1514,7 @@
   $app.addEventListener('change', async (e) => {
     const k = e.target.dataset.input;
     if (k === 'dfrom' || k === 'dto') { S.dash[k === 'dfrom' ? 'from' : 'to'] = e.target.value; render(); }
+    if (k === 'copydate' && e.target.value) { S.stack[S.stack.length - 1].date = e.target.value; render(); }
     if (k === 'scmonth' && e.target.value) { S.stack[S.stack.length - 1].month = e.target.value; render(); } // подставить внесённое за тот месяц
     if (e.target.dataset.demo !== undefined) { location.search = '?demo=' + e.target.value; }
     if (k === 'source') document.getElementById('igField').hidden = !isInstagram(e.target.value);
