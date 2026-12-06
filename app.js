@@ -161,6 +161,9 @@
   const phone9 = (o) => String(o.phone || '').replace(/\D/g, '').slice(-9); // последние 9 цифр: +998 и пробелы не мешают
   // «Print» — второй Instagram-аккаунт магазина: ссылку на клиента тоже заполняем
   const isInstagram = (source) => /^(instagram|print)/i.test(source || '');
+  // чатдан келган буюртма (Telegram 1 Pechat / 2 Botir / 3 Uz pechat, Instagram, Print) — amoCRM сделкаси шарт:
+  // агент шу орқали «қарзи бор мижоз чатда ёзди» ни буюртма билан боғлайди (api CHAT_SOURCES)
+  const isChatSource = (source) => /^(instagram|print|\d+ )/i.test(source || '');
   // «@nik» или «nik» → ссылка на профиль; готовую ссылку оставляем как есть
   const igUrl = (s) => (/^https?:\/\//i.test(s) ? s : 'https://instagram.com/' + String(s).replace(/^@/, '').trim());
 
@@ -905,7 +908,8 @@
           <label>Компания / текст печати</label><input name="company" value="${esc(o.company)}" autocomplete="off">
           <label>Телефон</label><input name="phone" type="tel" value="${esc(o.phone)}" placeholder="90 123 45 67">
           ${o.id ? '' : '<div class="card client-hint" id="clientHint" hidden></div>'}
-          <label>Сделка в amoCRM (ссылка)</label><input name="amo_lead" value="${o.amo_lead_id ? esc(AMO + o.amo_lead_id) : ''}" placeholder="Вставьте ссылку, если по телефону не найдётся" autocomplete="off">
+          <label>Сделка в amoCRM (ссылка)${o.id ? '' : ' <span class="red">*</span>'}</label><input name="amo_lead" value="${o.amo_lead_id ? esc(AMO + o.amo_lead_id) : ''}" placeholder="https://gano2010.amocrm.ru/leads/detail/…" autocomplete="off">
+          ${o.id ? '' : '<div class="hint">Чатдан келган буюртмага шарт: amoCRM да сделкани очиб, манзил сатридаги ҳаволани нусхаланг. Шунда мижоз чатда «тўладим» деб ёзса, хабар сизга келади.</div>'}
         </div>
         <h2>Продукты</h2>
         <div class="card"><div class="hint">Отметьте все продукты заказа (можно несколько), затем укажите количество и сумму каждого</div>
@@ -1189,6 +1193,10 @@
       if (noInk) return toast(`${noInk.product}: siyoh rangini tanlang`);
       if (items.some((i) => !(Number(i.amount) > 0)) && !(await ask('У некоторых продуктов не указана сумма. Сохранить так?'))) return;
       if (!order.client && !order.company && !order.phone) return toast('Укажите клиента, компанию или телефон');
+      if (!order.id && isChatSource(order.source) && !/leads\/detail\/\d+|^\s*\d{5,}\s*$/.test(order.amo_lead || '')) {
+        $app.querySelector('[name=amo_lead]')?.focus();
+        return toast('amoCRM сделка ҳаволасини қўйинг (чатдан келган буюртма)');
+      }
       if ((isOwner() || isDesigner() || isRop()) && !order.manager_code) return toast('Выберите менеджера');
       const fp = document.getElementById('firstPay');
       const payment = fp && Number(fp.value) > 0 ? { method: segVal('method'), amount: kOut(fp.value),
