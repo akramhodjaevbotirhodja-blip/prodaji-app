@@ -18,6 +18,14 @@
   const S = { user: null, dicts: null, requests: [], tab: 'orders', stack: [], paste: { target: 'receipt', designs: [] }, filters: { period: 'month', status: 'all', stage: 'all', q: '' }, dash: { period: 'month', from: '', to: '' } };
 
   // ---------- утилиты ----------
+  // поиск: текст как есть, а телефон — по цифрам («90 123-45-67», «+998901234567» и «901234567» находят друг друга)
+  const hit = (q, texts, phone) => {
+    if (texts.some((v) => String(v ?? '').toLowerCase().includes(q))) return true;
+    let d = q.replace(/\D/g, '');
+    if (d.length < 4 || /[^\d\s+()\-]/.test(q)) return false;
+    if (d.length === 12 && d.startsWith('998')) d = d.slice(3);
+    return String(phone ?? '').replace(/\D/g, '').includes(d);
+  };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const money = (n) => Math.round(Number(n) || 0).toLocaleString('ru-RU').replace(/,/g, ' ');
   // суммы вводятся в тысячах (50 → 50 000 сум), в базе — полные суммы
@@ -285,7 +293,7 @@
       // закрытые сделки живут в «Клиентах»: здесь — только если выбран их этап или ищем
       const rows = list.filter((o) => (o.stage !== CLOSED || f.stage === CLOSED || q) &&
         STATUS_FILTERS[f.status](o) && (f.stage === 'all' || o.stage === f.stage) &&
-        (!q || [o.client, o.company, o.phone, String(o.id)].some((v) => String(v || '').toLowerCase().includes(q))))
+        (!q || hit(q, [o.client, o.company, o.phone, o.instagram, String(o.id)], o.phone)))
         .sort((a, b) => (String(b.id) === q) - (String(a.id) === q)); // точный номер — первым
       const sum = rows.filter((o) => o.stage !== 'Отменён').reduce((s, o) => s + o.total, 0);
       return `<h1>Заказы</h1>
@@ -335,7 +343,7 @@
         // без поиска хватает заказов за 60 дней (как и для «того же клиента»), все 6000+ — только для поиска
         const list = await cached('orders', q ? {} : { from: iso(new Date(Date.now() - 60 * 864e5)) });
         // без поиска — свежие заказы в работе; поиском находится любой
-        const rows = (q ? list.filter((o) => [o.client, o.company, o.phone, o.instagram, String(o.id)].some((v) => String(v || '').toLowerCase().includes(q)))
+        const rows = (q ? list.filter((o) => hit(q, [o.client, o.company, o.phone, o.instagram, String(o.id)], o.phone))
           : list.filter((o) => o.stage !== CLOSED && o.stage !== CANCEL)).slice(0, 30);
         order = `<input class="search" type="search" placeholder="Поиск: клиент, компания, телефон, №" value="${esc(P.q || '')}" data-input="pq">
           <div class="list">${rows.map((o) => orderRow(o).replace('data-act="open"', 'data-act="ppick"')).join('') || '<div class="center hint">Ничего не нашлось</div>'}</div>`;
@@ -354,7 +362,7 @@
     async clients() {
       const all = clientGroups(await cached('orders', {}));
       const q = (S.clientQ || '').trim().toLowerCase();
-      const rows = all.filter((c) => !q || [c.name, c.phone, c.instagram].some((v) => String(v || '').toLowerCase().includes(q)));
+      const rows = all.filter((c) => !q || hit(q, [c.name, c.phone, c.instagram], c.orders.map((o) => o.phone).join(' ')));
       return `<h1>Клиенты</h1>
         <input class="search" type="search" placeholder="Поиск: имя, телефон, Instagram" value="${esc(S.clientQ || '')}" data-input="cq">
         <div class="hint" style="margin:0 6px 8px">${rows.length} клиентов · закрытые сделки на ${money(rows.reduce((s, c) => s + c.closedSum, 0))} сум</div>
@@ -639,7 +647,7 @@
       const q = (S.mergeQ || '').trim().toLowerCase().replace(/^№\s*/, '');
       // точный номер заказа — первым, иначе «15» тонет среди №115, №1500…
       const found = q ? others.filter((o) => !similar.includes(o) &&
-        [o.client, o.company, o.phone, o.instagram, String(o.id)].some((x) => String(x || '').toLowerCase().includes(q)))
+        hit(q, [o.client, o.company, o.phone, o.instagram, String(o.id)], o.phone))
         .sort((a, b) => (String(b.id) === q) - (String(a.id) === q)).slice(0, 30) : [];
       const pickRow = (o) => orderRow(o).replace('data-act="open"', `data-act="mergepick"`);
       return `<h1>Объединить с №${me.id}</h1>
