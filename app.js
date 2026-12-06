@@ -118,6 +118,8 @@
   function range(p) {
     const t = today();
     if (p === 'today') return { from: t, to: t };
+    if (p === 'yesterday') { const y = addDays(t, -1); return { from: y, to: y }; }
+    if (p === 'day') { const d = S.filters.day || t; return { from: d, to: d }; }
     if (p === 'week') return { from: addDays(t, -6), to: t };
     if (p === 'month') return { from: t.slice(0, 8) + '01', to: t };
     if (p === 'prev') { const end = addDays(t.slice(0, 8) + '01', -1); return { from: end.slice(0, 8) + '01', to: end }; }
@@ -297,7 +299,9 @@
         .sort((a, b) => (String(b.id) === q) - (String(a.id) === q)); // точный номер — первым
       const sum = rows.filter((o) => o.stage !== 'Отменён').reduce((s, o) => s + o.total, 0);
       return `<h1>Заказы</h1>
-        ${chips('period', periods, f.period)}
+        ${chips('period', { today: 'Сегодня', yesterday: 'Вчера', day: f.period === 'day' ? '📅 ' + fmtDate(f.day) : '📅 Дата…', week: periods.week, month: periods.month, prev: periods.prev, all: periods.all }, f.period)}
+        ${f.period === 'day' ? `<div class="daynav"><button class="btn sm ghost" data-act="dayshift" data-v="-1">◀</button>
+          <input type="date" value="${f.day}" max="${today()}" data-input="fday"><button class="btn sm ghost" data-act="dayshift" data-v="1" ${f.day >= today() ? 'disabled' : ''}>▶</button></div>` : ''}
         ${chips('status', { all: 'Все', debt: 'С долгом', work: 'В работе', ship: 'На отправку' }, f.status)}
         ${chips('fstage', { all: 'Все этапы', ...Object.fromEntries(S.dicts.stages.map((s) => {
           const n = list.filter((o) => o.stage === s).length, no = stageNo({ stage: s });
@@ -848,6 +852,10 @@
           <div class="total-line big"><span>Итого</span><span>${money(o.total)} сум</span></div>
           <div class="total-line"><span class="green">Оплачено</span><span class="green">${money(o.paid)}</span></div>
           <div class="total-line"><span class="${o.rest > 0 ? 'red' : 'green'}"><b>Остаток</b></span><span class="${o.rest > 0 ? 'red' : 'green'}"><b>${money(o.rest)}</b></span></div></div>
+        ${o.rest > 0 && o.stage !== 'Отменён' ? `<div class="card" style="margin-top:8px"><b>📅 Мижоз қарзни қачон тўлайди</b>
+          <div class="hint">Масалан «душанба тўлайман» деди — шу санани қўйинг: ўша кунгача қарз эслатмаси келмайди, ўша куни келади.</div>
+          <div class="grid2" style="margin-top:6px"><input type="date" value="${o.pay_promise || ''}" min="${today()}" data-input="promise">
+          ${o.pay_promise ? `<button class="btn sm ghost" data-act="promiseclear">✕ Олиб ташлаш</button>` : '<span></span>'}</div></div>` : ''}
         <h2>Оплаты</h2>
         <div class="list">${o.payments.map((p) => `<div class="row"><div class="grow">${METHODS[p.method]}<div class="sub">${fmtDate(p.paid_at)}${p.paid_time ? ' · ' + String(p.paid_time).slice(0, 5) : ''}</div></div>
           ${p.receipt_url ? `<a class="receipt" href="${esc(p.receipt_url)}" data-act="receipt" title="Чек"><img src="${esc(p.receipt_url)}" alt="Чек"></a>`
@@ -1051,7 +1059,12 @@
         await call('order_merge', { id: v.id, from }); haptic('success'); toast(`№${from} объединён с №${v.id}`); pop();
       } catch { /* call уже показал ошибку */ }
     },
-    period: (el) => { S.filters.period = el.dataset.v; render(); },
+    period: (el) => {
+      S.filters.period = el.dataset.v;
+      if (el.dataset.v === 'day' && !S.filters.day) S.filters.day = addDays(today(), -2); // «Вчера» уже есть — начинаем с позавчера
+      render();
+    },
+    dayshift: (el) => { const d = addDays(S.filters.day || today(), Number(el.dataset.v)); if (d <= today()) { S.filters.day = d; render(); } },
     status: (el) => { S.filters.status = el.dataset.v; render(); },
     fstage: (el) => { S.filters.stage = el.dataset.v; render(); },
     expenses: () => push({ type: 'expenses' }),
@@ -1242,6 +1255,10 @@
       if (s === CLOSED && v.data.rest > 0) { haptic('error'); return toast(closeDebtMsg(v.data.rest)); }
       if (s === CANCEL && !(await ask(`Отменить заказ №${v.id}?`))) return;
       await call('order_stage', { id: v.id, stage: s }); haptic('success'); toast('Этап: ' + s); render();
+    },
+    async promiseclear() {
+      const v = S.stack[S.stack.length - 1];
+      await call('order_promise', { id: v.id, date: null }); toast('Тўлаш санаси олиб ташланди'); render();
     },
     async paydel(el) {
       if (!(await ask('Удалить эту оплату?'))) return;
@@ -1522,6 +1539,12 @@
   $app.addEventListener('change', async (e) => {
     const k = e.target.dataset.input;
     if (k === 'dfrom' || k === 'dto') { S.dash[k === 'dfrom' ? 'from' : 'to'] = e.target.value; render(); }
+    if (k === 'fday' && e.target.value) { S.filters.day = e.target.value; render(); }
+    if (k === 'promise') {
+      const v = S.stack[S.stack.length - 1], d = e.target.value || null;
+      await call('order_promise', { id: v.id, date: d }); haptic('success');
+      toast(d ? `Қарз эслатмаси ${fmtDate(d)} куни келади` : 'Тўлаш санаси олиб ташланди'); render();
+    }
     if (k === 'copydate' && e.target.value) { S.stack[S.stack.length - 1].date = e.target.value; render(); }
     if (k === 'scmonth' && e.target.value) { S.stack[S.stack.length - 1].month = e.target.value; render(); } // подставить внесённое за тот месяц
     if (e.target.dataset.demo !== undefined) { location.search = '?demo=' + e.target.value; }
