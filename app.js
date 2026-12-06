@@ -1542,6 +1542,7 @@
     if (k === 'fday' && e.target.value) { S.filters.day = e.target.value; render(); }
     if (k === 'promise') {
       const v = S.stack[S.stack.length - 1], d = e.target.value || null;
+      if (d && (d < today() || d > addDays(today(), 366))) { haptic('error'); return toast('Сана нотўғри — йилни текширинг'); }
       await call('order_promise', { id: v.id, date: d }); haptic('success');
       toast(d ? `Қарз эслатмаси ${fmtDate(d)} куни келади` : 'Тўлаш санаси олиб ташланди'); render();
     }
