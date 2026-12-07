@@ -200,3 +200,8 @@ label { display: block; font-size: 13px; color: var(--hint); margin: 10px 2px 4p
 /* «Заказы» → «📅 Дата…»: ◀ дата ▶ */
 .daynav { display: flex; gap: 6px; align-items: center; margin: 0 0 10px; }
 .daynav input { flex: 1; margin: 0; }
+/* бир неча қисмли буюртма — қизил огоҳлантириш (адашмасин) */
+.card.warn-red { background: var(--red-bg); border: 2px solid var(--red); color: var(--red); margin-bottom: 8px; animation: warnPulse 1.4s ease-in-out 3; }
+.card.warn-red div { margin-top: 4px; }
+.card.warn-red a { color: inherit; text-decoration: underline; }
+@keyframes warnPulse { 50% { box-shadow: 0 0 0 6px var(--red-bg); } }

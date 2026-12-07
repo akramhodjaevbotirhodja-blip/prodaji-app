@@ -234,6 +234,33 @@
     Оплачено: 'Опла&shy;чено', оплачено: 'опла&shy;чено', Частично: 'Час&shy;тично', Доставка: 'Дос&shy;тавка' };
   const stepLabel = (s) => esc(s).replace(/[А-яЁё]+/g, (w) => HYPHENS[w] || w);
 
+  // Бир неча қисмли буюртма (кейин қўшилган, бошқа дизайнер, алоҳида чек): қизил огоҳлантириш — бирортаси қолиб кетмасин
+  const partsLines = (m) => m.kinds.map((k) => `${k.kind}: ${k.qtys.length > 1 ? k.qtys.join(' + ') + ' = ' : ''}жами ${k.total} та`);
+  function partsWarn(o) {
+    const m = o.parts;
+    if (!m || !m.multi || o.stage === CANCEL) return '';
+    return `<div class="card warn-red"><b>⚠️ ДИҚҚАТ! ${m.parts > 1 ? `Буюртма ${m.parts} қисмдан` : 'Буюртмада бир нечта қатор'}</b>
+      ${m.parts > 1 ? '<div>Кейин қўшилган / бошқа дизайнер — чек бир нечта қоғозда бўлиши мумкин.</div>' : ''}
+      ${partsLines(m).map((x) => `<div>📦 <b>${esc(x)}</b></div>`).join('')}
+      ${m.siblings.length ? `<div>🔗 Шу мижознинг яна ${m.siblings.length} та алоҳида буюртмаси бор: ${m.siblings.map((x) => `<a href="#" data-act="open" data-id="${x.id}">№${x.id}</a>${x.designer_code ? ' (' + esc(x.designer_code) + ')' : ''}`).join(', ')}</div>` : ''}
+      <div>‼️ Кўп нарса буюртма қилинган — ҳаммасини кунт билан текширинг, адашманг!</div></div>`;
+  }
+  // Брак — қайта тайёрлаш: кимнинг айби ва сабаби; заказ яна «Производство»га, цехга «♻️ ҚАЙТА» бўлиб кетади
+  const FAULTS = { designer: 'Дизайнер айби', printer: 'Цех (печат) айби', client: 'Мижоз ўзгартирди', other: 'Бошқа' };
+  function redoBlock(o) {
+    const hist = (o.redos || []).map((r) => `<div class="row"><div class="grow">♻️ ${fmtDate(r.created_at.slice(0, 10))} · <b>${esc(FAULTS[r.fault] || r.fault)}${r.fault_code ? ' ' + esc(r.fault_code) : ''}</b>
+      <div class="sub">${esc(r.reason || '')}</div></div></div>`).join('');
+    const can = o.stage !== CANCEL && !['Потребность выявлена', 'Дизайн готов'].includes(o.stage);
+    const designers = [o.designer_code, o.designer2_code].filter(Boolean);
+    return `${hist ? `<h2>Брак (қайта тайёрланган)</h2><div class="list">${hist}</div>` : ''}
+      ${can ? `<details class="card" style="margin-top:8px"><summary><b>♻️ Брак — қайта тайёрлаш</b></summary>
+        <label>Кимнинг айби</label><select id="redoFault">${Object.entries(FAULTS).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
+        ${designers.length > 1 ? `<label>Қайси дизайнер</label><select id="redoDes">${designers.map((d) => `<option>${esc(d)}</option>`).join('')}</select>` : ''}
+        <label>Сабаб</label><input id="redoReason" placeholder="масалан: телефон рақами хато ёзилган" autocomplete="off">
+        <div class="hint" style="margin-top:6px">Заказ яна «Производство»га қайтади, цехга «♻️ ҚАЙТА ТАЙЁРЛАШ (брак)» бўлиб кетади.</div>
+        <button class="btn danger" data-act="redo">♻️ Қайта тайёрлашга бериш</button></details>` : ''}`;
+  }
+
   function stepper(o) {
     if (o.stage === CANCEL) return `<div class="card"><span class="badge b-grey">Заказ отменён</span>
       <button class="btn ghost" data-act="stage" data-v="${esc(flow()[0])}">Вернуть в работу</button></div>`;
@@ -848,6 +875,7 @@
         ['amoCRM', o.amo_lead_id ? `<a href="${AMO + o.amo_lead_id}" data-act="link">сделка ${o.amo_lead_id}</a>` : '']]
         .filter(([, x]) => x).map(([k, x]) => `<div class="row"><span class="hint" style="width:96px;flex:none">${k}</span><span class="grow">${['Телефон', 'Instagram', 'amoCRM'].includes(k) ? x : esc(x)}</span></div>`).join('');
       return `<h1>№${o.id} · ${esc(orderName(o))}</h1>
+        ${partsWarn(o)}
         ${stepper(o)}
         <div class="list">${info}</div>
         <h2>Продукты</h2>
@@ -880,6 +908,7 @@
         <div class="card">${filesList(o.files || [], 'filedel', (o.items || []).map((i) => i.product))}
           <label class="btn sm ghost" style="margin-top:8px">📎 Прикрепить файл<input type="file" multiple hidden data-file-for="${o.id}"></label>
           <div class="hint" style="margin-top:6px">Уходит в группу цеха, когда заказ переходит в «Производство». До 50 МБ.</div></div>
+        ${redoBlock(o)}
         <button class="btn ghost" data-act="edit">Редактировать заказ</button>
         <button class="btn ghost" data-act="repeat">🔁 Повторить заказ</button>
         <button class="btn ghost" data-act="merge">Объединить с другим заказом</button>
@@ -944,6 +973,8 @@
           <label style="margin-top:0">Код (как в заказах: MY, SH…)</label><input id="sCode" value="${esc(s.code)}" ${s.code ? 'disabled' : ''}>
           <label>Имя</label><input id="sName" value="${esc(s.name)}">
           <label>Telegram ID</label><input id="sTg" inputmode="numeric" value="${esc(s.telegram_id || '')}" placeholder="например 123456789">
+          <label>Имя в davomat (QR «келди / кетди»)</label><input id="sCheckin" value="${esc(s.checkin_name || '')}" placeholder="например NIZAXUNOV YORMUHAMMAD" autocomplete="off">
+          <div class="hint">Бот шу ном билан ходим ишдами-йўқми билади (йўқ бўлса — эслатма Мухайёга).</div>
           <label>Роль</label><select id="sRole">${Object.entries(ROLE_NAMES).map(([r, t]) => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${t}</option>`).join('')}</select>
           <label><input type="checkbox" id="sActive" ${s.active ? 'checked' : ''} style="width:auto;min-height:0"> Активен</label>
         </div>
@@ -1212,11 +1243,11 @@
       // вливаем новый в тот: клиент и сделка одна, оба дизайнера остаются в заказе.
       let twin = null;
       if (!v.data.id && phone9(order).length === 9) {
-        // заказы за 60 дней, а не все 6000+: второй заказ того же клиента появляется в те же дни
-        twin = (await cached('orders', { from: iso(new Date(Date.now() - 60 * 864e5)) }))
-          .filter((o) => phone9(o) === phone9(order) && o.stage !== CLOSED && o.stage !== CANCEL)
-          .sort((a, b) => b.id - a.id)[0] || null;
-        if (twin) {
+        // ищет сервер: заказ другого дизайнера приложение не видит (так 5 + 14 табличек ушли двумя заказами)
+        twin = (await call('order_twin', { phone: order.phone, client: order.client, company: order.company }, { quiet: true }).catch(() => ({}))).twin || null;
+        // телефон и имя те же — это тот же клиент: вливаем без вопроса (user, 2026-12-08)
+        if (twin && twin.same_name) toast(`Тот же клиент — заказ будет добавлен в №${twin.id}`);
+        else if (twin) {
           // повтор старого заказа — скорее новый заказ, иначе — скорее вторая часть того же (другой дизайнер)
           const ch = await choose(`У этого телефона уже есть заказ в работе: №${twin.id} — ${orderName(twin)}`
             + `${twin.designer_code ? ', дизайнер ' + twin.designer_code : ''}. Это часть того же заказа или новый заказ?`, [
@@ -1261,8 +1292,25 @@
       const v = S.stack[S.stack.length - 1], s = el.dataset.v;
       if (s === v.data.stage) return;
       if (s === CLOSED && v.data.rest > 0) { haptic('error'); return toast(closeDebtMsg(v.data.rest)); }
+      const m = v.data.parts;
+      if ((s === CLOSED || s === 'Доставка') && m && m.multi) {
+        haptic('warning');
+        if (!(await ask(`⚠️ ДИҚҚАТ! ${m.parts > 1 ? `Буюртма ${m.parts} қисмдан` : 'Бир нечта қатор'}:\n${partsLines(m).join('\n')}`
+          + `${m.siblings.length ? `\nМижознинг яна ${m.siblings.length} та алоҳида буюртмаси бор.` : ''}\nҲаммасини текширдингизми?`))) return;
+      }
       if (s === CANCEL && !(await ask(`Отменить заказ №${v.id}?`))) return;
       await call('order_stage', { id: v.id, stage: s }); haptic('success'); toast('Этап: ' + s); render();
+    },
+    async redo(el) {
+      const v = S.stack[S.stack.length - 1];
+      const fault = document.getElementById('redoFault').value, reason = document.getElementById('redoReason').value.trim();
+      if (!reason) return toast('Брак сабабини ёзинг');
+      if (!(await ask(`№${v.id} ни қайта тайёрлашга берасизми? (${FAULTS[fault]})`))) return;
+      el.disabled = true;
+      try {
+        await call('order_redo', { id: v.id, fault, fault_code: document.getElementById('redoDes')?.value || null, reason });
+        haptic('success'); toast('♻️ Қайта тайёрлашга берилди'); render();
+      } catch { el.disabled = false; }
     },
     async promiseclear() {
       const v = S.stack[S.stack.length - 1];
@@ -1282,7 +1330,7 @@
       const code = document.getElementById('sCode').value.trim();
       if (!code) return toast('Введите код');
       const res = await call('staff_save', { code, name: document.getElementById('sName').value, telegram_id: document.getElementById('sTg').value.trim() || null,
-        role: document.getElementById('sRole').value, active: document.getElementById('sActive').checked });
+        role: document.getElementById('sRole').value, active: document.getElementById('sActive').checked, checkin_name: document.getElementById('sCheckin').value });
       setMe(res); toast('Сохранено'); pop();
     },
     async dict(el) {
