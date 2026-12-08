@@ -315,6 +315,18 @@
     if (view && view.after) view.after();
   }
 
+  // Дизайнер бугун нима қилди: бугунги заказлари этаплар бўйича (эҳтиёж аниқландими, дизайн тайёрми, производствами…).
+  // Сервер дизайнерга фақат ўз заказларини беради (дизайнер ёки ўзи очган). Этапни босса — рўйхат шу этапга сузилади.
+  async function myToday() {
+    const list = (await cached('orders', range('today'))).filter((o) => o.stage !== CANCEL);
+    if (!list.length) return `<div class="card mytoday"><b>🎨 Бугунги ишим</b><div class="hint">Бугун ҳали заказ йўқ</div></div>`;
+    const n = (s) => list.filter((o) => o.stage === s).length;
+    return `<div class="card mytoday"><b>🎨 Бугунги ишим · ${list.length} та заказ</b>
+      <div class="chips wrap" style="margin-top:6px">${flow().filter((s) => n(s)).map((s) =>
+        `<button class="chip ${S.filters.period === 'today' && S.filters.stage === s ? 'on' : ''}" data-act="mytoday" data-v="${esc(s)}">${stageNo({ stage: s })}. ${esc(s)} · <b>${n(s)}</b></button>`).join('')}
+        <button class="chip" data-act="mytoday" data-v="all">Ҳаммаси · ${list.length}</button></div></div>`;
+  }
+
   // ---------- экраны-вкладки ----------
   const TABS = {
     async orders() {
@@ -328,7 +340,8 @@
         (!q || hit(q, [o.client, o.company, o.phone, o.instagram, String(o.id)], o.phone)))
         .sort((a, b) => (String(b.id) === q) - (String(a.id) === q)); // точный номер — первым
       const sum = rows.filter((o) => o.stage !== 'Отменён').reduce((s, o) => s + o.total, 0);
-      return `<h1>Заказы</h1>
+      const mine = isDesigner() && !q ? await myToday() : '';
+      return `<h1>Заказы</h1>${mine}
         ${chips('period', { today: 'Сегодня', yesterday: 'Вчера', day: f.period === 'day' ? '📅 ' + fmtDate(f.day) : '📅 Дата…', week: periods.week, month: periods.month, prev: periods.prev, all: periods.all }, f.period)}
         ${f.period === 'day' ? `<div class="daynav"><button class="btn sm ghost" data-act="dayshift" data-v="-1">◀</button>
           <input type="date" value="${f.day}" max="${today()}" data-input="fday"><button class="btn sm ghost" data-act="dayshift" data-v="1" ${f.day >= today() ? 'disabled' : ''}>▶</button></div>` : ''}
@@ -559,6 +572,22 @@
 
   // Ходимлар: печатчики, кесувчилар, доставка — сколько сделали за период и за сколько (медиана), что сейчас ждёт
   const durFmt = (m) => (m == null ? '—' : m < 60 ? `${m} дақ` : m < 1440 ? `${Math.floor(m / 60)} соат${m % 60 ? ' ' + (m % 60) + ' дақ' : ''}` : `${Math.floor(m / 1440)} кун ${Math.floor((m % 1440) / 60)} соат`);
+  // Брак (қайта тайёрлаш): нечта, кимнинг айби; дизайнерга — даврдаги заказлари сонига нисбатан фоизи
+  function brakHtml(redos, list) {
+    const FA = { designer: 'Дизайнер', printer: 'Цех (печат)', client: 'Мижоз ўзгартирди', other: 'Бошқа' };
+    if (!redos.length) return `<h2>Брак</h2><div class="card hint">Бу даврда брак йўқ</div>`;
+    const by = (f) => { const m = new Map(); redos.forEach((r) => { const k = f(r); m.set(k, (m.get(k) || 0) + 1); }); return [...m].sort((a, b) => b[1] - a[1]); };
+    const ordersOf = (code) => list.filter((o) => [o.designer_code, o.designer2_code].some((c) => c && String(c).toUpperCase() === String(code).toUpperCase())).length;
+    const des = by((r) => (r.fault === 'designer' ? r.fault_code || '—' : null)).filter(([k]) => k);
+    return `<h2>Брак · ${redos.length} та</h2>
+      ${bars(by((r) => FA[r.fault] || r.fault).map(([k, n]) => ({ k, sum: n })), (g) => `<b>${g.sum}</b> та`)}
+      ${des.length ? `<h3 style="margin:14px 6px 6px;font-size:15px">Дизайнер айби</h3>${bars(des.map(([k, n]) => ({ k, sum: n, of: ordersOf(k) })),
+        (g) => `<b>${g.sum}</b> брак${g.of ? ` · ${g.of} заказдан ${Math.round((g.sum / g.of) * 1000) / 10}%` : ''}`)}` : ''}
+      <h3 style="margin:14px 6px 6px;font-size:15px">Охирги браклар</h3>
+      <div class="list">${redos.slice(0, 15).map((r) => `<div class="row tap" data-act="open" data-id="${r.order_id}"><div class="grow">№${r.order_id} · <b>${esc(FA[r.fault] || r.fault)}${r.fault_code ? ' ' + esc(r.fault_code) : ''}</b>
+        <div class="sub">${fmtDate(r.created_at.slice(0, 10))} · ${esc(r.reason || '')}</div></div></div>`).join('')}</div>`;
+  }
+
   function workersHtml(w) {
     if (!w) return '';
     const block = (title, rows, unit, from) => `<h3 style="margin:14px 6px 6px;font-size:15px">${title}</h3>${rows.length ? bars(rows.map((g) => ({ ...g, k: g.name, sum: g.n })),
@@ -628,6 +657,7 @@
       ${sec(stockHtml(stock))}
       ${sec(financeHtml(fin))}
       ${sec(workersHtml(workers))}
+      ${workers && workers.redos ? sec(brakHtml(workers.redos, list)) : ''}
       ${seesAll() ? `<section><h2>Менеджеры</h2><div class="list">${mgr.map((g) => `<div class="row" style="display:block">
           <div style="display:flex;justify-content:space-between"><b>${esc(g.k)}</b><span class="amt"><b>${money(g.sum)}</b> · ${g.n} зак.</span></div>
           <div class="bar"><i class="paid" style="width:${g.sum ? (g.paid / g.sum) * 100 : 0}%"></i><i class="rest" style="width:${g.sum ? (g.rest / g.sum) * 100 : 0}%"></i></div>
@@ -1102,6 +1132,7 @@
     dayshift: (el) => { const d = addDays(S.filters.day || today(), Number(el.dataset.v)); if (d <= today()) { S.filters.day = d; render(); } },
     status: (el) => { S.filters.status = el.dataset.v; render(); },
     fstage: (el) => { S.filters.stage = el.dataset.v; render(); },
+    mytoday: (el) => { Object.assign(S.filters, { period: 'today', status: 'all', stage: el.dataset.v }); render(); },
     expenses: () => push({ type: 'expenses' }),
     expense: (el) => {
       const e = el.dataset.id && (S.expenses || []).find((x) => String(x.id) === el.dataset.id);
@@ -1245,11 +1276,13 @@
       if (!v.data.id && phone9(order).length === 9) {
         // ищет сервер: заказ другого дизайнера приложение не видит (так 5 + 14 табличек ушли двумя заказами)
         twin = (await call('order_twin', { phone: order.phone, client: order.client, company: order.company }, { quiet: true }).catch(() => ({}))).twin || null;
-        // телефон и имя те же — это тот же клиент: вливаем без вопроса (user, 2026-12-08)
-        if (twin && twin.same_name) toast(`Тот же клиент — заказ будет добавлен в №${twin.id}`);
+        // сервер ищет только за 3 дня (сегодня, вчера, позавчера). Тот же день, телефон и имя — вливаем без вопроса;
+        // 1–2 дня назад или другое имя — спрашиваем (user, 2026-12-09)
+        if (twin && twin.same_name && !twin.age_days) toast(`Тот же клиент — заказ будет добавлен в №${twin.id}`);
         else if (twin) {
           // повтор старого заказа — скорее новый заказ, иначе — скорее вторая часть того же (другой дизайнер)
-          const ch = await choose(`У этого телефона уже есть заказ в работе: №${twin.id} — ${orderName(twin)}`
+          const when = twin.age_days ? ` (${twin.age_days === 1 ? 'вчерашний' : 'позавчерашний'}, ${fmtDate(twin.order_date)})` : '';
+          const ch = await choose(`У этого телефона уже есть заказ в работе: №${twin.id}${when} — ${orderName(twin)}`
             + `${twin.designer_code ? ', дизайнер ' + twin.designer_code : ''}. Это часть того же заказа или новый заказ?`, [
             { id: 'merge', text: `➕ Добавить в №${twin.id} (оба дизайнера останутся)`, primary: !v.data.repeat_of },
             { id: 'new', text: '🆕 Сохранить как новый заказ', primary: !!v.data.repeat_of },
