@@ -861,12 +861,12 @@
     // все расходы за период дашборда
     async expenses() {
       const r = S.dash.period === 'custom' ? { from: S.dash.from, to: S.dash.to } : range(S.dash.period);
-      const { expenses } = await cached(isSpender() ? 'my_expenses' : 'finance', r);
+      const { expenses } = await cached(isSpender() || isRop() ? 'my_expenses' : 'finance', r);
       const who = Object.fromEntries(S.dicts.staff.filter((s) => s.telegram_id).map((s) => [String(s.telegram_id), s.name || s.code]));
       S.expenses = expenses; // для открытия расхода на правку
       const total = expenses.reduce((s, e) => s + Number(e.amount), 0);
       const label = S.dash.period === 'custom' ? `${fmtDate(r.from)} — ${fmtDate(r.to)}` : periods[S.dash.period];
-      return `<h1>Расходы</h1>${isSpender() ? chips('dperiod', periods, S.dash.period) : ''}
+      return `<h1>Расходы</h1>${isSpender() || isRop() ? chips('dperiod', periods, S.dash.period) : ''}
         <div class="hint" style="margin:0 6px 8px">${esc(label)} · ${expenses.length} записей · ${money(total)} сум</div>
         <div class="list">${expenses.map((e) => `<div class="row tap" data-act="expense" data-id="${e.id}">
           <div class="grow"><div class="title">${esc(e.category)}</div>
@@ -1899,6 +1899,7 @@
       const me = await window.api('me');
       S.user = me.user; setMe(me); $tabs.hidden = false;
       $tabs.querySelector('[data-tab=clients]').hidden = !seesAll(); // клиентская база — руководителю и РОП
+      $tabs.querySelector('[data-tab=spend]').hidden = !isRop(); // РОП ўзи билган расходларни киритади (свои)
       if (isSpender()) {
         [...$tabs.children].forEach((b) => { b.hidden = !['spend', 'more'].includes(b.dataset.tab); });
         S.tab = 'spend';
