@@ -53,6 +53,7 @@
   const isDesigner = () => S.user && S.user.role === 'designer';
   // РОП (руководитель отдела продаж): все заказы и результаты менеджеров, но без финансов, сотрудников и удаления
   const isRop = () => S.user && S.user.role === 'rop';
+  const isManager = () => S.user && S.user.role === 'manager';
   const seesAll = () => isOwner() || isRop();
   // кунлик копия пули (нақд, сони керак эмас) — менеджер, РОП, раҳбар
   const canCopy = () => S.user && ['owner', 'rop', 'manager'].includes(S.user.role);
@@ -319,9 +320,9 @@
   // Сервер дизайнерга фақат ўз заказларини беради (дизайнер ёки ўзи очган). Этапни босса — рўйхат шу этапга сузилади.
   async function myToday() {
     const list = (await cached('orders', range('today'))).filter((o) => o.stage !== CANCEL);
-    if (!list.length) return `<div class="card mytoday"><b>🎨 Бугунги ишим</b><div class="hint">Бугун ҳали заказ йўқ</div></div>`;
+    if (!list.length) return `<div class="card mytoday"><b>${isDesigner() ? '🎨 Бугунги ишим' : '💼 Бугун олган буюртмаларим'}</b><div class="hint">Бугун ҳали заказ йўқ</div></div>`;
     const n = (s) => list.filter((o) => o.stage === s).length;
-    return `<div class="card mytoday"><b>🎨 Бугунги ишим · ${list.length} та заказ</b>
+    return `<div class="card mytoday"><b>${isDesigner() ? '🎨 Бугунги ишим' : '💼 Бугун олган буюртмаларим'} · ${list.length} та заказ</b>
       <div class="chips wrap" style="margin-top:6px">${flow().filter((s) => n(s)).map((s) =>
         `<button class="chip ${S.filters.period === 'today' && S.filters.stage === s ? 'on' : ''}" data-act="mytoday" data-v="${esc(s)}">${stageNo({ stage: s })}. ${esc(s)} · <b>${n(s)}</b></button>`).join('')}
         <button class="chip" data-act="mytoday" data-v="all">Ҳаммаси · ${list.length}</button></div></div>`;
@@ -340,7 +341,7 @@
         (!q || hit(q, [o.client, o.company, o.phone, o.instagram, String(o.id)], o.phone)))
         .sort((a, b) => (String(b.id) === q) - (String(a.id) === q)); // точный номер — первым
       const sum = rows.filter((o) => o.stage !== 'Отменён').reduce((s, o) => s + o.total, 0);
-      const mine = isDesigner() && !q ? await myToday() : '';
+      const mine = (isDesigner() || isManager()) && !q ? await myToday() : '';
       return `<h1>Заказы</h1>${mine}
         ${chips('period', { today: 'Сегодня', yesterday: 'Вчера', day: f.period === 'day' ? '📅 ' + fmtDate(f.day) : '📅 Дата…', week: periods.week, month: periods.month, prev: periods.prev, all: periods.all }, f.period)}
         ${f.period === 'day' ? `<div class="daynav"><button class="btn sm ghost" data-act="dayshift" data-v="-1">◀</button>
@@ -696,7 +697,10 @@
           <label style="margin-top:0">Сана</label><input type="date" value="${r.date}" max="${today()}" data-input="copydate">
           <label>${K_LABEL}</label><input type="number" inputmode="decimal" min="0" placeholder="50 = 50 000" value="${r.amount ? kIn(r.amount) : ''}" id="copyAmount">
           <div class="hint" style="margin:6px 0">${r.amount ? `Ҳозир киритилган: <b>${money(r.amount)} сум</b>` : 'Бу кунга ҳали киритилмаган'}</div>
-          <button class="btn" data-act="copysave">Сақлаш</button></div>`;
+          <button class="btn" data-act="copysave">Сақлаш</button></div>
+        ${(r.history || []).length ? `<h2>Охирги 31 кун · ${money(r.history.reduce((a, h) => a + h.amount, 0))} сум</h2>
+          <div class="list">${r.history.map((h) => `<div class="row tap" data-act="copyday" data-v="${h.date}"><div class="grow">${fmtDate(h.date)}${h.by ? `<div class="sub">${esc(h.by)}</div>` : ''}</div>
+          <div class="amt">${money(h.amount)}</div></div>`).join('')}</div>` : ''}`;
     },
     // выбор второго заказа того же клиента, который вольётся в этот
     async merge(v) {
@@ -1135,6 +1139,7 @@
     dayshift: (el) => { const d = addDays(S.filters.day || today(), Number(el.dataset.v)); if (d <= today()) { S.filters.day = d; render(); } },
     status: (el) => { S.filters.status = el.dataset.v; render(); },
     fstage: (el) => { S.filters.stage = el.dataset.v; render(); },
+    copyday: (el) => { S.stack[S.stack.length - 1].date = el.dataset.v; render(); window.scrollTo(0, 0); },
     mytoday: (el) => { Object.assign(S.filters, { period: 'today', status: 'all', stage: el.dataset.v }); render(); },
     expenses: () => push({ type: 'expenses' }),
     expense: (el) => {
