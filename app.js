@@ -998,13 +998,16 @@
 
     async staff(v) {
       const s = v.data || { code: '', name: '', telegram_id: '', role: 'manager', active: true };
+      const dav = (await call('davomat_names', {}, { quiet: true }).catch(() => ({}))).names || [];
       return `<h1>${s.code ? 'Сотрудник ' + esc(s.code) : 'Новый сотрудник'}</h1>
         <div class="card">
           <label style="margin-top:0">Код (как в заказах: MY, SH…)</label><input id="sCode" value="${esc(s.code)}" ${s.code ? 'disabled' : ''}>
           <label>Имя</label><input id="sName" value="${esc(s.name)}">
           <label>Telegram ID</label><input id="sTg" inputmode="numeric" value="${esc(s.telegram_id || '')}" placeholder="например 123456789">
-          <label>Имя в davomat (QR «келди / кетди»)</label><input id="sCheckin" value="${esc(s.checkin_name || '')}" placeholder="например NIZAXUNOV YORMUHAMMAD" autocomplete="off">
-          <div class="hint">Бот шу ном билан ходим ишдами-йўқми билади (йўқ бўлса — эслатма Мухайёга).</div>
+          <label>Имя в davomat (QR «келди / кетди»)</label><input id="sCheckin" list="davNames" value="${esc(s.checkin_name || '')}" placeholder="например NIZAXUNOV YORMUHAMMAD" autocomplete="off">
+          <datalist id="davNames">${dav.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
+          <div class="hint">Telegram'даги исм эмас — davomat (QR) да қандай ёзилган бўлса, шундай. Рўйхатдан танланг${dav.length ? '' : ' (davomat ҳозир жавоб бермади)'}.
+            Бот шу ном билан ходим ишдами-йўқми билади (йўқ бўлса — эслатма Мухайёга).</div>
           <label>Роль</label><select id="sRole">${Object.entries(ROLE_NAMES).map(([r, t]) => `<option value="${r}" ${s.role === r ? 'selected' : ''}>${t}</option>`).join('')}</select>
           <label><input type="checkbox" id="sActive" ${s.active ? 'checked' : ''} style="width:auto;min-height:0"> Активен</label>
         </div>
