@@ -444,10 +444,11 @@
     async dashboard() {
       const p = S.dash;
       const r = p.period === 'custom' ? { from: p.from, to: p.to } : range(p.period);
-      const [list, debts, fin, stock, workers] = await Promise.all([cached('orders', r), cached('orders', { debt: true }),
+      const [list, debts, fin, stock, workers, ig] = await Promise.all([cached('orders', r), cached('orders', { debt: true }),
         isOwner() ? cached('finance', r) : null, cached('stock', {}).catch(() => null),
-        seesAll() ? cached('workers', r).catch(() => null) : null]);
-      return dashboardHtml(list.filter((o) => o.stage !== 'Отменён'), debts, r, fin, stock, workers);
+        seesAll() ? cached('workers', r).catch(() => null) : null,
+        seesAll() ? cached('ig_report', r).catch(() => null) : null]);
+      return dashboardHtml(list.filter((o) => o.stage !== 'Отменён'), debts, r, fin, stock, workers, ig);
     },
 
     // роль «Расходы»: свои расходы (тот же экран, что у руководителя из дашборда)
@@ -589,6 +590,19 @@
         <div class="sub">${fmtDate(r.created_at.slice(0, 10))} · ${esc(r.reason || '')}</div></div></div>`).join('')}</div>`;
   }
 
+  // Instagram Direct: менежер бўйича мижозлар, жавоб вақти, жавобсизлар, конверсия (api ig_report)
+  function igHtml(ig) {
+    if (!ig || !ig.rows) return '';
+    const t = ig.total, acc = Object.entries(t.accounts || {}).map(([k, v]) => `${esc(k)} ${v}`).join(' · ');
+    const syncedAt = (ig.synced || []).map((x) => x.synced_until).filter(Boolean).sort()[0];
+    return `<h2>Instagram · ${t.chats} мижоз ёзди</h2>
+      <div class="card"><div class="hint">${acc || 'Ҳали маълумот йўқ'}<br>жавоб берилди ${t.replied} · <span class="red">жавобсиз ${t.unanswered}</span>${t.noname ? ` · исм ёзилмаган ${t.noname}` : ''}${syncedAt ? `<br>янгиланди ${esc(fmtDate(syncedAt.slice(0, 10)).slice(0, 5))} ${esc(new Date(syncedAt).toTimeString().slice(0, 5))}` : ''}</div></div>
+      <div class="list">${ig.rows.map((r) => `<div class="row" style="display:block">
+        <div style="display:flex;justify-content:space-between"><b>${esc(r.name)}</b><span class="amt"><b>${r.chats}</b> мижоз${r.conv != null ? ` → <b>${r.conv}%</b>` : ''}</span></div>
+        <div class="hint" style="margin-top:3px">жавоб ${r.replied}${r.unanswered ? ` · <span class="red">жавобсиз ${r.unanswered}</span>` : ''}${r.median_min != null ? ` · ўртача жавоб ${r.median_min} дақ.` : ''} · онлайн буюртма ${r.orders}${r.offline ? ` · офлайн ${r.offline}` : ''}</div></div>`).join('')}</div>
+      <div class="hint" style="margin:4px 6px 0">Мижоз ёзган ҳар кун — бир мулоқот. Менежер — жавобдаги «ismim …» бўйича. Конверсия = онлайн буюртма ÷ мулоқот.</div>`;
+  }
+
   function workersHtml(w) {
     if (!w) return '';
     const block = (title, rows, unit, from) => `<h3 style="margin:14px 6px 6px;font-size:15px">${title}</h3>${rows.length ? bars(rows.map((g) => ({ ...g, k: g.name, sum: g.n })),
@@ -626,7 +640,7 @@
 
   // раздел дашборда: на компьютере разделы встают колонками и не разрываются
   const sec = (html) => (html ? `<section>${html}</section>` : '');
-  function dashboardHtml(list, debts, r, fin, stock, workers) {
+  function dashboardHtml(list, debts, r, fin, stock, workers, ig) {
     const p = S.dash;
     const sum = list.reduce((s, o) => s + o.total, 0), paid = list.reduce((s, o) => s + o.paid, 0);
     const priced = list.filter((o) => o.total > 0).length; // заказы из amoCRM без суммы не портят средний чек
@@ -659,6 +673,7 @@
       ${sec(financeHtml(fin))}
       ${sec(workersHtml(workers))}
       ${workers && workers.redos ? sec(brakHtml(workers.redos, list)) : ''}
+      ${ig ? sec(igHtml(ig)) : ''}
       ${seesAll() ? `<section><h2>Менеджеры</h2><div class="list">${mgr.map((g) => `<div class="row" style="display:block">
           <div style="display:flex;justify-content:space-between"><b>${esc(g.k)}</b><span class="amt"><b>${money(g.sum)}</b> · ${g.n} зак.</span></div>
           <div class="bar"><i class="paid" style="width:${g.sum ? (g.paid / g.sum) * 100 : 0}%"></i><i class="rest" style="width:${g.sum ? (g.rest / g.sum) * 100 : 0}%"></i></div>
